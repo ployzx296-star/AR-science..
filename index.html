@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>WebAR Science Lab: เกมการต่อวงจรไฟฟ้าอย่างง่าย (2 Player vs Mode)</title>
+    
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Google Fonts: Sarabun & Chakra Petch -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&family=Sarabun:wght@300;400;600;700&display=swap" rel="stylesheet">
+
+    <!-- MediaPipe Hands & Camera Utils Scripts -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        * {
+            font-family: 'Sarabun', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+
+        .font-tech {
+            font-family: 'Chakra Petch', sans-serif;
+        }
+
+        /* Glassmorphism Panels */
+        .glass-panel {
+            background: rgba(13, 25, 48, 0.82);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(0, 240, 255, 0.3);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.6), inset 0 0 15px rgba(0, 240, 255, 0.15);
+        }
+
+        .glass-p1 {
+            background: rgba(14, 116, 144, 0.35);
+            border: 1.5px solid rgba(6, 182, 212, 0.6);
+            box-shadow: 0 0 20px rgba(6, 182, 212, 0.25);
+        }
+
+        .glass-p2 {
+            background: rgba(180, 83, 9, 0.35);
+            border: 1.5px solid rgba(245, 158, 11, 0.6);
+            box-shadow: 0 0 20px rgba(245, 158, 11, 0.25);
+        }
+
+        .glass-card {
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+        }
+
+        .neon-glow {
+            box-shadow: 0 0 20px rgba(0, 240, 255, 0.6);
+        }
+
+        /* Video element horizontal flip for camera mirror view */
+        .camera-mirror {
+            transform: scaleX(-1);
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen overflow-hidden flex flex-col justify-between select-none">
+
+    <div id="viewport-container" class="fixed inset-0 w-full h-full z-0 overflow-hidden bg-slate-950">
+        <!-- Live Webcam Feed (Mirrored camera view) -->
+        <video id="webcam" class="absolute inset-0 w-full h-full object-cover camera-mirror z-0" playsinline autoplay muted></video>
+        
+        <!-- Dark Overlay Gradient -->
+        <div class="absolute inset-0 bg-slate-950/40 z-5 pointer-events-none"></div>
+
+        <!-- WebAR Overlay Canvas -->
+        <canvas id="ar-canvas" class="absolute inset-0 w-full h-full z-10 pointer-events-auto"></canvas>
+    </div>
+
+    <!-- Top HUD Header (Dual Player Status & Controls) -->
+    <header class="relative z-20 p-2 md:p-3 flex justify-between items-center max-w-7xl mx-auto w-full pointer-events-none">
+        
+        <!-- Player 1 Score Badge (Left Side) -->
+        <div class="glass-panel glass-p1 px-3 py-1.5 rounded-2xl flex items-center space-x-2 pointer-events-auto transition-transform hover:scale-105">
+            <div class="w-8 h-8 rounded-xl bg-cyan-500/30 flex items-center justify-center text-cyan-300 font-bold font-tech text-sm shadow-[0_0_10px_rgba(6,182,212,0.5)]">P1</div>
+            <div>
+                <p class="text-[10px] text-cyan-200 font-semibold leading-tight">ผู้เล่นที่ 1 (ฝั่งซ้าย)</p>
+                <p class="text-xs md:text-sm font-tech font-bold text-cyan-300"><span id="p1-score-val">0</span> คะแนน</p>
+            </div>
+        </div>
+
+        <!-- Game Level Title Center -->
+        <div class="glass-panel px-4 py-1.5 rounded-2xl text-center pointer-events-auto border-cyan-500/40 shadow-lg hidden sm:block">
+            <h1 class="font-tech font-bold text-sm md:text-base text-cyan-300 tracking-wide">AR CIRCUIT LAB ⚔️ 2 PLAYERS</h1>
+            <p id="level-title-text" class="text-xs text-slate-300 font-semibold">ด่านที่ 1: จับคู่สัญลักษณ์ทางไฟฟ้า</p>
+        </div>
+
+        <!-- Right Side: Player 2 & Timer HUD -->
+        <div class="flex items-center space-x-2 pointer-events-auto">
+            <!-- Timer Badge -->
+            <div class="glass-panel px-3 py-1.5 rounded-xl flex items-center space-x-1.5 border-cyan-500/40">
+                <i class="fa-solid fa-stopwatch text-cyan-400 text-xs animate-pulse"></i>
+                <span id="timer-val" class="font-tech text-xs md:text-sm font-bold text-cyan-300">00:00</span>
+            </div>
+
+            <!-- Player 2 Score Badge (Right Side) -->
+            <div class="glass-panel glass-p2 px-3 py-1.5 rounded-2xl flex items-center space-x-2 transition-transform hover:scale-105">
+                <div>
+                    <p class="text-[10px] text-amber-200 font-semibold leading-tight text-right">ผู้เล่นที่ 2 (ฝั่งขวา)</p>
+                    <p class="text-xs md:text-sm font-tech font-bold text-amber-300 text-right"><span id="p2-score-val">0</span> คะแนน</p>
+                </div>
+                <div class="w-8 h-8 rounded-xl bg-amber-500/30 flex items-center justify-center text-amber-300 font-bold font-tech text-sm shadow-[0_0_10px_rgba(245,158,11,0.5)]">P2</div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Instruction Banner -->
+    <div class="relative z-20 max-w-3xl mx-auto px-4 w-full text-center pointer-events-none mt-1">
+        <div class="glass-panel p-2 md:p-2.5 rounded-2xl border-cyan-500/40 backdrop-blur-md pointer-events-auto inline-block shadow-xl">
+            <p id="instruction-text" class="text-xs md:text-sm text-cyan-100 font-semibold">
+                <i class="fa-solid fa-hand-pointer text-cyan-400 mr-1.5 animate-bounce"></i>
+                จีบนิ้วชี้-นิ้วโป้ง (Pinch) หรือคลิกลากอุปกรณ์ฝั่งของตนเอง ไปจับคู่ในช่องให้ถูกต้องแข่งกัน!
+            </p>
+        </div>
+    </div>
+
+    <!-- Bottom Floating Action Bar -->
+    <footer class="relative z-20 p-2 md:p-3 max-w-7xl mx-auto w-full flex justify-between items-end pointer-events-none">
+        <div id="tracking-status" class="glass-panel px-3 py-1 rounded-xl text-[11px] font-tech flex items-center space-x-2 text-cyan-400 pointer-events-auto">
+            <span id="status-dot" class="w-2 h-2 rounded-full bg-yellow-400 animate-ping"></span>
+            <span id="status-text">กำลังเริ่มต้นระบบ AI...</span>
+        </div>
+
+        <button onclick="resetCurrentLevel()" class="glass-panel hover:bg-slate-800/80 text-slate-300 border-slate-700 px-3.5 py-1.5 rounded-xl font-semibold text-xs flex items-center space-x-1.5 pointer-events-auto transition active:scale-95 shadow-lg">
+            <i class="fa-solid fa-rotate-left"></i>
+            <span>เริ่มด่านนี้ใหม่</span>
+        </button>
+    </footer>
+
+    <!-- Modal: Start Screen -->
+    <div id="start-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-lg">
+        <div class="glass-panel max-w-xl w-full p-6 md:p-8 rounded-3xl border-cyan-500/50 text-center relative shadow-2xl pointer-events-auto">
+            <div class="w-16 h-16 bg-gradient-to-tr from-cyan-500 to-amber-500 rounded-2xl flex items-center justify-center text-white mx-auto mb-4 border border-cyan-300 neon-glow animate-pulse">
+                <i class="fa-solid fa-users text-3xl"></i>
+            </div>
+            
+            <h2 class="font-tech text-2xl md:text-3xl font-bold text-cyan-300 mb-2">WebAR Electric Lab (2 Players)</h2>
+            <p class="text-slate-300 text-xs md:text-sm mb-6 leading-relaxed">
+                แข่งขันต่อวงจรไฟฟ้าอย่างง่ายเสมือนจริงสำหรับผู้เล่น 2 คน!<br>
+                <span class="text-cyan-300 font-bold">ผู้เล่นที่ 1 (ฝั่งซ้าย)</span> vs <span class="text-amber-300 font-bold">ผู้เล่นที่ 2 (ฝั่งขวา)</span><br>
+                ใช้นิ้วจีบจับ (Pinch Gesture) หรือคลิกลากวางอุปกรณ์แข่งกันเข้าช่องวงจร
+            </p>
+
+            <button id="start-btn" onclick="startGame()" class="w-full bg-gradient-to-r from-cyan-500 via-blue-600 to-amber-500 hover:brightness-110 text-white font-bold py-3.5 rounded-2xl font-tech text-base md:text-lg shadow-cyan-500/50 shadow-lg transition transform active:scale-95 border border-cyan-300/40">
+                <i class="fa-solid fa-play mr-2"></i> เปิดกล้องและเริ่มแข่งขัน (Start Game)
+            </button>
+        </div>
+    </div>
+
+    <!-- Modal: Knowledge Summary -->
+    <div id="knowledge-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md hidden">
+        <div class="glass-panel max-w-lg w-full p-6 rounded-3xl border-cyan-500/50 text-left relative shadow-2xl">
+            <div class="w-12 h-12 bg-cyan-500/20 rounded-2xl flex items-center justify-center text-cyan-400 mx-auto mb-3 border border-cyan-400/40">
+                <i class="fa-solid fa-book-open text-2xl"></i>
+            </div>
+            <h3 id="knowledge-title" class="font-tech text-xl font-bold text-cyan-300 mb-2 text-center">สรุปความรู้ทางวิทยาศาสตร์</h3>
+            <div id="knowledge-content" class="text-slate-200 text-xs md:text-sm leading-relaxed mb-6 space-y-2 bg-slate-900/60 p-4 rounded-2xl border border-slate-700">
+                <!-- Knowledge text populated dynamically -->
+            </div>
+            <button onclick="nextLevelFromKnowledge()" class="w-full bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-slate-950 font-bold py-3 rounded-xl font-tech text-base tracking-wider shadow-lg transition transform active:scale-95">
+                ลุยต่อด่านถัดไป <i class="fa-solid fa-arrow-right ml-2"></i>
+            </button>
+        </div>
+    </div>
+
+    <!-- Modal: Game Victory Summary & Winner Announcement -->
+    <div id="victory-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-lg hidden">
+        <div class="glass-panel max-w-md w-full p-6 md:p-8 rounded-3xl border-yellow-500/50 text-center relative shadow-2xl pointer-events-auto">
+            <div class="w-20 h-20 bg-gradient-to-tr from-yellow-500 to-amber-300 rounded-full flex items-center justify-center text-slate-950 mx-auto mb-4 border-4 border-yellow-200 shadow-yellow-500/50 shadow-2xl animate-bounce">
+                <i class="fa-solid fa-trophy text-4xl"></i>
+            </div>
+
+            <h2 id="winner-title" class="font-tech text-2xl md:text-3xl font-bold text-yellow-300 mb-1">🎉 GAME OVER!</h2>
+            <p id="winner-sub" class="text-xs md:text-sm text-slate-300 mb-6">สรุปผลการแข่งขันการต่อวงจรไฟฟ้าอย่างง่าย</p>
+
+            <div class="grid grid-cols-2 gap-3 mb-6">
+                <!-- P1 Final Score Card -->
+                <div class="glass-p1 p-3 rounded-2xl text-center transition-transform hover:scale-105">
+                    <p class="text-xs text-cyan-200 font-bold mb-1">ผู้เล่นที่ 1 (ฝั่งซ้าย)</p>
+                    <p id="final-p1-score" class="font-tech font-bold text-2xl text-cyan-300">0</p>
+                    <p class="text-[10px] text-slate-400">คะแนน</p>
+                </div>
+
+                <!-- P2 Final Score Card -->
+                <div class="glass-p2 p-3 rounded-2xl text-center transition-transform hover:scale-105">
+                    <p class="text-xs text-amber-200 font-bold mb-1">ผู้เล่นที่ 2 (ฝั่งขวา)</p>
+                    <p id="final-p2-score" class="font-tech font-bold text-2xl text-amber-300">0</p>
+                    <p class="text-[10px] text-slate-400">คะแนน</p>
+                </div>
+            </div>
+
+            <div class="glass-card p-3 rounded-xl mb-6 text-xs text-slate-300 flex justify-between items-center">
+                <span><i class="fa-solid fa-clock text-cyan-400 mr-2"></i> เวลาที่ใช้ทั้งหมด:</span>
+                <span id="final-time" class="font-tech font-bold text-cyan-300 text-sm">00:00</span>
+            </div>
+
+            <button onclick="restartFullGame()" class="w-full bg-gradient-to-r from-yellow-500 to-amber-600 hover:from-yellow-400 hover:to-amber-500 text-slate-950 font-bold py-3.5 rounded-2xl font-tech text-base md:text-lg shadow-yellow-500/30 shadow-lg transition transform active:scale-95">
+                <i class="fa-solid fa-rotate-right mr-2"></i> แข่งใหม่อีกครั้ง (Play Again)
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ====================================================================
+         * WEBAR SCIENCE GAME - DUAL PLAYER COMPETITION ENGINE
+         * ====================================================================
+         */
+
+        // Image Preloader Configuration with specified URLs
+        const assetMap = {
+            realBattery: { src: 'https://lh3.googleusercontent.com/d/1c6qN_eM-64OLKgwRA9RiI04zi9FItrbj', img: new Image(), loaded: false, error: false },
+            realBulb: { src: 'https://lh3.googleusercontent.com/d/1ZeTvijn_OM8Icgrd3ukofylQhBqe4_7c', img: new Image(), loaded: false, error: false },
+            realSwitch: { src: 'https://lh3.googleusercontent.com/d/1vKw2xU8S8tW6_N02K2RssYVMdcDU00Ud', img: new Image(), loaded: false, error: false },
+            realWire: { src: 'https://lh3.googleusercontent.com/d/1DC4Ag3fIkvpOuteLuOixUxAtPko_rn00', img: new Image(), loaded: false, error: false }
+        };
+
+        function preloadAssets() {
+            Object.keys(assetMap).forEach(key => {
+                const asset = assetMap[key];
+                asset.img.crossOrigin = 'anonymous'; // Prevent CORS issues with Canvas
+                asset.img.onload = () => { asset.loaded = true; };
+                asset.img.onerror = () => { 
+                    asset.error = true; 
+                    console.error("Failed to load image:", asset.src);
+                };
+                asset.img.src = asset.src;
+            });
+        }
+        preloadAssets();
+
+        const gameState = {
+            currentLevelIndex: 0,
+            startTime: null,
+            elapsedSeconds: 0,
+            timerInterval: null,
+            particles: [],
+            isGameRunning: false,
+
+            // Player 1 State (Left Half)
+            p1: {
+                score: 0,
+                isPinching: false,
+                pinchX: 0,
+                pinchY: 0,
+                draggedObject: null,
+                switchClosed: false,
+                completed: false
+            },
+
+            // Player 2 State (Right Half)
+            p2: {
+                score: 0,
+                isPinching: false,
+                pinchX: 0,
+                pinchY: 0,
+                draggedObject: null,
+                switchClosed: false,
+                completed: false
+            }
+        };
+
+        const canvas = document.getElementById('ar-canvas');
+        const ctx = canvas.getContext('2d');
+        const videoElement = document.getElementById('webcam');
+
+        const gameLevels = [
+            {
+                id: 1,
+                title: "ด่านที่ 1: จับคู่สัญลักษณ์ทางไฟฟ้า (Symbol Matching)",
+                instruction: "ลากสัญลักษณ์ไฟฟ้าทางซ้าย ไปวางจับคู่กับภาพอุปกรณ์จริงทางขวาในฝั่งของตนเอง",
+                knowledgeTitle: "สรุปความรู้ ด่านที่ 1: สัญลักษณ์ทางไฟฟ้า",
+                knowledgeHtml: `
+                    <p>⚡ <b>เซลล์ไฟฟ้า (Battery):</b> ทำหน้าที่เป็นแหล่งกำเนิดพลังงานไฟฟ้าในวงจร (สัญลักษณ์: เส้นขนานยาว+สั้น-)</p>
+                    <p>💡 <b>หลอดไฟ (Light Bulb):</b> เป็นอุปกรณ์ไฟฟ้าที่เปลี่ยนพลังงานไฟฟ้าเป็นพลังงานแสง (สัญลักษณ์: วงกลมมีกากบาท)</p>
+                    <p>🔘 <b>สวิตช์ (Switch):</b> อุปกรณ์ตัดหรือต่อการไหลของกระแสไฟฟ้าในวงจร</p>
+                    <p>✏️ การใช้สัญลักษณ์ทางไฟฟ้าช่วยให้เขียนแผนภาพวงจรได้สะดวกและเป็นมาตรฐานสากลเดียวกันทั่วโลก</p>
+                `,
+                generateItems: function() {
+                    return {
+                        p1: {
+                            draggables: [
+                                { id: 'p1-sym-bat', label: 'เซลล์ไฟฟ้า', type: 'battery_sym', x: 0.08, y: 0.30, w: 90, h: 60, targetId: 'p1-tar-bat' },
+                                { id: 'p1-sym-bulb', label: 'หลอดไฟ', type: 'bulb_sym', x: 0.08, y: 0.55, w: 90, h: 60, targetId: 'p1-tar-bulb' },
+                                { id: 'p1-sym-sw', label: 'สวิตช์ไฟ', type: 'switch_sym', x: 0.08, y: 0.80, w: 90, h: 60, targetId: 'p1-tar-sw' }
+                            ],
+                            targets: [
+                                { id: 'p1-tar-bat', label: 'อุปกรณ์จริง', type: 'battery_real', x: 0.38, y: 0.30, w: 100, h: 70, matched: false },
+                                { id: 'p1-tar-bulb', label: 'อุปกรณ์จริง', type: 'bulb_real', x: 0.38, y: 0.55, w: 100, h: 70, matched: false },
+                                { id: 'p1-tar-sw', label: 'อุปกรณ์จริง', type: 'switch_real', x: 0.38, y: 0.80, w: 100, h: 70, matched: false }
+                            ]
+                        },
+                        p2: {
+                            draggables: [
+                                { id: 'p2-sym-bat', label: 'เซลล์ไฟฟ้า', type: 'battery_sym', x: 0.58, y: 0.30, w: 90, h: 60, targetId: 'p2-tar-bat' },
+                                { id: 'p2-sym-bulb', label: 'หลอดไฟ', type: 'bulb_sym', x: 0.58, y: 0.55, w: 90, h: 60, targetId: 'p2-tar-bulb' },
+                                { id: 'p2-sym-sw', label: 'สวิตช์ไฟ', type: 'switch_sym', x: 0.58, y: 0.80, w: 90, h: 60, targetId: 'p2-tar-sw' }
+                            ],
+                            targets: [
+                                { id: 'p2-tar-bat', label: 'อุปกรณ์จริง', type: 'battery_real', x: 0.88, y: 0.30, w: 100, h: 70, matched: false },
+                                { id: 'p2-tar-bulb', label: 'อุปกรณ์จริง', type: 'bulb_real', x: 0.88, y: 0.55, w: 100, h: 70, matched: false },
+                                { id: 'p2-tar-sw', label: 'อุปกรณ์จริง', type: 'switch_real', x: 0.88, y: 0.80, w: 100, h: 70, matched: false }
+                            ]
+                        }
+                    };
+                }
+            },
+            {
+                id: 2,
+                title: "ด่านที่ 2: สร้างวงจรปิด (Build a Closed Circuit)",
+                instruction: "แข่งกันลากอุปกรณ์ (เซลล์ไฟฟ้า, หลอดไฟ, สายไฟ) เข้าช่องเชื่อมต่อวงจรปิดให้ครบ",
+                knowledgeTitle: "สรุปความรู้ ด่านที่ 2: วงจรปิดและวงจรเปิด",
+                knowledgeHtml: `
+                    <p>🔴 <b>วงจรปิด (Closed Circuit):</b> วงจรที่กระแสไฟฟ้าไหลออกจากแหล่งกำเนิด ผ่านสายไฟ เข้าสู่อุปกรณ์ไฟฟ้า และไหลกลับเข้าสู่อีกขั้วหนึ่งได้ครบวงจร ทำให้หลอดไฟสว่าง</p>
+                    <p>⚪ <b>วงจรเปิด (Open Circuit):</b> วงจรที่มีจุดเชื่อมต่อขาดออกจากกัน กระแสไฟฟ้าไม่สามารถไหลผ่านได้ อุปกรณ์ไฟฟ้าจึงไม่ทำงาน</p>
+                `,
+                generateItems: function() {
+                    return {
+                        p1: {
+                            draggables: [
+                                { id: 'p1-p-bat', label: 'เซลล์ไฟฟ้า', type: 'battery_real', x: 0.08, y: 0.35, w: 90, h: 60, targetId: 'p1-s-bat' },
+                                { id: 'p1-p-bulb', label: 'หลอดไฟ', type: 'bulb_real', x: 0.08, y: 0.60, w: 90, h: 60, targetId: 'p1-s-bulb' },
+                                { id: 'p1-p-wire', label: 'สายไฟ', type: 'wire_real', x: 0.08, y: 0.82, w: 90, h: 45, targetId: 'p1-s-wire' }
+                            ],
+                            targets: [
+                                { id: 'p1-s-bat', label: 'ช่องเซลล์ไฟฟ้า', type: 'battery_real', x: 0.35, y: 0.80, w: 100, h: 70, matched: false },
+                                { id: 'p1-s-bulb', label: 'ช่องหลอดไฟ', type: 'bulb_real', x: 0.35, y: 0.30, w: 100, h: 70, matched: false },
+                                { id: 'p1-s-wire', label: 'ช่องสายไฟ', type: 'wire_real', x: 0.45, y: 0.55, w: 75, h: 120, matched: false }
+                            ]
+                        },
+                        p2: {
+                            draggables: [
+                                { id: 'p2-p-bat', label: 'เซลล์ไฟฟ้า', type: 'battery_real', x: 0.58, y: 0.35, w: 90, h: 60, targetId: 'p2-s-bat' },
+                                { id: 'p2-p-bulb', label: 'หลอดไฟ', type: 'bulb_real', x: 0.58, y: 0.60, w: 90, h: 60, targetId: 'p2-s-bulb' },
+                                { id: 'p2-p-wire', label: 'สายไฟ', type: 'wire_real', x: 0.58, y: 0.82, w: 90, h: 45, targetId: 'p2-s-wire' }
+                            ],
+                            targets: [
+                                { id: 'p2-s-bat', label: 'ช่องเซลล์ไฟฟ้า', type: 'battery_real', x: 0.85, y: 0.80, w: 100, h: 70, matched: false },
+                                { id: 'p2-s-bulb', label: 'ช่องหลอดไฟ', type: 'bulb_real', x: 0.85, y: 0.30, w: 100, h: 70, matched: false },
+                                { id: 'p2-s-wire', label: 'ช่องสายไฟ', type: 'wire_real', x: 0.95, y: 0.55, w: 75, h: 120, matched: false }
+                            ]
+                        }
+                    };
+                }
+            },
+            {
+                id: 3,
+                title: "ด่านที่ 3: ควบคุมวงจรด้วยสวิตช์ (Switch Control Race)",
+                instruction: "สับสวิตช์ในฝั่งตนเองลงให้เป็นวงจรปิด เพื่อให้กระแสไฟฟ้าไหลทำให้หลอดไฟสว่าง!",
+                knowledgeTitle: "สรุปความรู้ ด่านที่ 3: การทำงานของสวิตช์",
+                knowledgeHtml: `
+                    <p>🔌 <b>สวิตช์ในวงจรไฟฟ้า:</b> ทำหน้าที่เปิด-ปิดการไหลของอิเล็กตรอน</p>
+                    <p>🔽 <b>เมื่อสับสวิตช์ลง (Closed Switch):</b> สะพานวงจรเชื่อมติดกัน ไฟฟ้าไหลครบวงจร หลอดไฟสว่าง</p>
+                    <p>🔼 <b>เมื่อยกสวิตช์ขึ้น (Open Switch):</b> วงจรถูกตัดขาด กระแสไฟฟ้าหยุดไหล หลอดไฟดับ</p>
+                `,
+                generateItems: function() {
+                    return { p1: { draggables: [], targets: [] }, p2: { draggables: [], targets: [] } };
+                }
+            }
+        ];
+
+        let activeLevelData = null;
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        function getPxX(relX) { return relX * canvas.width; }
+        function getPxY(relY) { return relY * canvas.height; }
+
+        function startGame() {
+            if (gameState.isGameRunning) return;
+            
+            try {
+                document.getElementById('start-modal').classList.add('hidden');
+                gameState.isGameRunning = true;
+                gameState.startTime = Date.now();
+                gameState.timerInterval = setInterval(updateTimer, 1000);
+                
+                setupFallbackInputs(); 
+                initMediaPipeSafe();
+                
+                loadLevel(0);
+                requestAnimationFrame(drawLoop);
+
+            } catch (error) {
+                console.error("Game Start Error:", error);
+            }
+        }
+
+        function initMediaPipeSafe() {
+            try {
+                if (typeof Hands === 'undefined' || typeof Camera === 'undefined') {
+                    throw new Error("MediaPipe library not loaded");
+                }
+                const hands = new Hands({ locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/${f}` });
+                hands.setOptions({ maxNumHands: 2, modelComplexity: 1, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+                hands.onResults(onResults);
+
+                const camera = new Camera(videoElement, {
+                    onFrame: async () => { await hands.send({ image: videoElement }); },
+                    width: 1280, height: 720
+                });
+
+                camera.start().then(() => {
+                    document.getElementById('status-dot').className = "w-2 h-2 rounded-full bg-emerald-400";
+                    document.getElementById('status-text').innerText = "AI Tracking พร้อมใช้งาน (2 มือ)";
+                }).catch(err => {
+                    fallbackModeTrigger("ไม่พบกล้อง (เปิดโหมด Touch/Mouse)");
+                });
+            } catch (e) {
+                fallbackModeTrigger("เปิดโหมด Touch/Mouse");
+            }
+        }
+
+        function fallbackModeTrigger(msg) {
+            document.getElementById('status-dot').className = "w-2 h-2 rounded-full bg-blue-400";
+            document.getElementById('status-text').innerText = msg;
+        }
+
+        function onResults(results) {
+            if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) {
+                return;
+            }
+            results.multiHandLandmarks.forEach((lm) => {
+                const idxX = (1 - lm[8].x) * canvas.width, idxY = lm[8].y * canvas.height;
+                const thmX = (1 - lm[4].x) * canvas.width, thmY = lm[4].y * canvas.height;
+                const midX = (idxX + thmX) / 2, midY = (idxY + thmY) / 2;
+                const dist = Math.sqrt(Math.pow(idxX - thmX, 2) + Math.pow(idxY - thmY, 2));
+
+                const player = midX < (canvas.width / 2) ? gameState.p1 : gameState.p2;
+                const pKey = midX < (canvas.width / 2) ? 'p1' : 'p2';
+
+                player.pinchX = midX;
+                player.pinchY = midY;
+
+                const wasPinching = player.isPinching;
+                player.isPinching = dist < 55;
+
+                if (player.isPinching && !wasPinching) handleGrabStart(midX, midY, pKey);
+                else if (!player.isPinching && wasPinching) handleGrabEnd(pKey);
+                else if (player.isPinching) handleGrabMove(midX, midY, pKey);
+            });
+        }
+
+        function setupFallbackInputs() {
+            const handleStart = (x, y) => {
+                const pKey = x < (canvas.width / 2) ? 'p1' : 'p2';
+                const player = gameState[pKey];
+                player.isPinching = true; player.pinchX = x; player.pinchY = y;
+                handleGrabStart(x, y, pKey);
+            };
+
+            const handleMove = (x, y) => {
+                const pKey = x < (canvas.width / 2) ? 'p1' : 'p2';
+                const player = gameState[pKey];
+                if (player.isPinching) {
+                    player.pinchX = x; player.pinchY = y;
+                    handleGrabMove(x, y, pKey);
+                }
+            };
+
+            const handleEnd = (x, y) => {
+                const pKey = x < (canvas.width / 2) ? 'p1' : 'p2';
+                const player = gameState[pKey];
+                player.isPinching = false;
+                handleGrabEnd(pKey);
+            };
+
+            canvas.addEventListener('mousedown', (e) => handleStart(e.clientX, e.clientY));
+            canvas.addEventListener('mousemove', (e) => handleMove(e.clientX, e.clientY));
+            canvas.addEventListener('mouseup', (e) => handleEnd(e.clientX, e.clientY));
+
+            canvas.addEventListener('touchstart', (e) => {
+                for (let i = 0; i < e.touches.length; i++) handleStart(e.touches[i].clientX, e.touches[i].clientY);
+            }, {passive: true});
+
+            canvas.addEventListener('touchmove', (e) => {
+                for (let i = 0; i < e.touches.length; i++) handleMove(e.touches[i].clientX, e.touches[i].clientY);
+            }, {passive: true});
+
+            canvas.addEventListener('touchend', (e) => {
+                handleEnd(gameState.p1.pinchX, gameState.p1.pinchY);
+                handleEnd(gameState.p2.pinchX, gameState.p2.pinchY);
+            });
+        }
+
+        function handleGrabStart(x, y, pKey) {
+            const lvl = gameLevels[gameState.currentLevelIndex];
+            const pState = gameState[pKey];
+            const pData = activeLevelData[pKey];
+
+            if (pState.completed) return;
+
+            if (lvl.id === 3) {
+                const sX = pKey === 'p1' ? getPxX(0.25) : getPxX(0.75);
+                const sY = getPxY(0.40);
+                if (Math.abs(x - sX) < 70 && Math.abs(y - sY) < 50) {
+                    pState.switchClosed = !pState.switchClosed;
+                    spawnParticles(x, y, 30, pKey === 'p1' ? '#00f0ff' : '#f59e0b');
+                    if (pState.switchClosed) {
+                        pState.score += 300;
+                        pState.completed = true;
+                        updateScoreUI();
+                        checkLevelProgression();
+                    }
+                }
+                return;
+            }
+
+            for (let item of pData.draggables) {
+                const ix = getPxX(item.x), iy = getPxY(item.y);
+                if (Math.abs(x - ix) < item.w / 2 + 15 && Math.abs(y - iy) < item.h / 2 + 15) {
+                    pState.draggedObject = item;
+                    spawnParticles(x, y, 10, pKey === 'p1' ? '#00f0ff' : '#f59e0b');
+                    break;
+                }
+            }
+        }
+
+        function handleGrabMove(x, y, pKey) {
+            const pState = gameState[pKey];
+            if (pState.draggedObject) {
+                pState.draggedObject.x = x / canvas.width;
+                pState.draggedObject.y = y / canvas.height;
+            }
+        }
+
+        function handleGrabEnd(pKey) {
+            const pState = gameState[pKey];
+            if (!pState.draggedObject) return;
+            
+            const item = pState.draggedObject;
+            const pData = activeLevelData[pKey];
+            const target = pData.targets.find(t => t.id === item.targetId);
+
+            if (target) {
+                const dist = Math.sqrt(Math.pow(getPxX(item.x) - getPxX(target.x), 2) + Math.pow(getPxY(item.y) - getPxY(target.y), 2));
+                if (dist < 85) {
+                    item.x = target.x; item.y = target.y;
+                    target.matched = true;
+                    spawnParticles(getPxX(target.x), getPxY(target.y), 25, pKey === 'p1' ? '#00f0ff' : '#f59e0b');
+                    pState.score += 100;
+                    updateScoreUI();
+
+                    if (pData.targets.every(t => t.matched)) {
+                        pState.completed = true;
+                        checkLevelProgression();
+                    }
+                } else {
+                    spawnParticles(getPxX(item.x), getPxY(item.y), 10, '#ef4444');
+                }
+            }
+            pState.draggedObject = null;
+        }
+
+        function renderGraphic(type, x, y, width, height, isClosed = false, glow = false, colorScheme = '#00f0ff', isDraggable = false) {
+            ctx.save(); 
+            ctx.translate(x, y);
+            const time = performance.now() * 0.005;
+
+            // Breathing / Floating Animation for un-matched draggables (ทำให้รูปภาพเคลื่อนไหวมีชีวิตชีวา)
+            if (isDraggable) {
+                const scale = 1 + Math.sin(time * 0.8) * 0.04;
+                ctx.scale(scale, scale);
+                y += Math.sin(time * 1.2) * 3; // Float slightly
+            }
+
+            if (type === 'battery_sym') {
+                ctx.strokeStyle = colorScheme; ctx.lineWidth = 3; ctx.shadowColor = colorScheme; ctx.shadowBlur = 8;
+                ctx.beginPath(); ctx.moveTo(-width/2, 0); ctx.lineTo(-14, 0); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(-14, -18); ctx.lineTo(-14, 18); ctx.stroke();
+                ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(14, -9); ctx.lineTo(14, 9); ctx.stroke();
+                ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(width/2, 0); ctx.stroke();
+                ctx.fillStyle = '#facc15'; ctx.font = 'bold 13px Chakra Petch'; ctx.fillText('+', -22, -20);
+            } 
+            else if (type === 'bulb_sym') {
+                ctx.strokeStyle = colorScheme; ctx.lineWidth = 3; ctx.shadowColor = colorScheme; ctx.shadowBlur = 8;
+                const r = 20;
+                ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI*2); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(-12, -12); ctx.lineTo(12, 12); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(12, -12); ctx.lineTo(-12, 12); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(-width/2, 0); ctx.lineTo(-r, 0); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(r, 0); ctx.lineTo(width/2, 0); ctx.stroke();
+            }
+            else if (type === 'switch_sym') {
+                ctx.strokeStyle = colorScheme; ctx.lineWidth = 3; ctx.shadowColor = colorScheme; ctx.shadowBlur = 8;
+                ctx.beginPath(); ctx.moveTo(-width/2, 0); ctx.lineTo(-16, 0); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(16, 0); ctx.lineTo(width/2, 0); ctx.stroke();
+                ctx.fillStyle = colorScheme; ctx.beginPath(); ctx.arc(-16, 0, 4, 0, Math.PI*2); ctx.fill();
+                ctx.beginPath(); ctx.arc(16, 0, 4, 0, Math.PI*2); ctx.fill();
+                ctx.beginPath(); ctx.moveTo(-16, 0); ctx.lineTo(isClosed ? 16 : 12, isClosed ? 0 : -20); ctx.stroke();
+            }
+            else {
+                let asset = null;
+                if (type === 'battery_real') asset = assetMap.realBattery;
+                if (type === 'bulb_real') asset = assetMap.realBulb;
+                if (type === 'switch_real') asset = assetMap.realSwitch;
+                if (type === 'wire_real') asset = assetMap.realWire;
+
+                if (asset && asset.loaded && !asset.error) {
+                    if (glow && type === 'bulb_real') {
+                        // ภาพเคลื่อนไหว Pulsing Glow (แสงกระพริบเต้นตามจังหวะเมื่อวงจรปิด)
+                        const pulse = Math.abs(Math.sin(time)) * 0.4 + 0.6; 
+                        const g = ctx.createRadialGradient(0,0,8,0,0,width * pulse);
+                        g.addColorStop(0, `rgba(255,255,100,${0.9 * pulse})`); 
+                        g.addColorStop(1, 'rgba(255,235,59,0)');
+                        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0,-10,width,0,Math.PI*2); ctx.fill();
+                        ctx.shadowColor = '#fef08a'; ctx.shadowBlur = 35 * pulse;
+                    } else {
+                        ctx.shadowColor = colorScheme; ctx.shadowBlur = isDraggable ? 15 : 6;
+                    }
+                    ctx.drawImage(asset.img, -width/2, -height/2, width, height);
+                } else {
+                    ctx.fillStyle = '#1e293b'; ctx.strokeStyle = colorScheme; ctx.lineWidth = 2;
+                    ctx.beginPath(); ctx.roundRect(-width/2, -height/2, width, height, 8); ctx.fill(); ctx.stroke();
+                    ctx.fillStyle = '#fff'; ctx.font = '11px Sarabun'; ctx.textAlign = 'center'; ctx.fillText(type, 0, 4);
+                }
+            }
+            ctx.restore();
+        }
+
+        function drawLoop() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw Central Split Line
+            ctx.save();
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.20)'; ctx.lineWidth = 3; ctx.setLineDash([8, 8]);
+            ctx.beginPath(); ctx.moveTo(canvas.width / 2, 0); ctx.lineTo(canvas.width / 2, canvas.height); ctx.stroke();
+            ctx.restore();
+
+            ctx.fillStyle = 'rgba(6, 182, 212, 0.15)'; ctx.font = 'bold 32px Chakra Petch'; ctx.textAlign = 'center';
+            ctx.fillText("P1 ZONE", canvas.width * 0.25, 70);
+            ctx.fillStyle = 'rgba(245, 158, 11, 0.15)';
+            ctx.fillText("P2 ZONE", canvas.width * 0.75, 70);
+
+            renderPlayerSide('p1', '#00f0ff');
+            renderPlayerSide('p2', '#f59e0b');
+
+            // Render Particle Effects
+            for (let i = gameState.particles.length - 1; i >= 0; i--) {
+                let p = gameState.particles[i]; p.x += p.vx; p.y += p.vy; p.alpha -= p.decay;
+                if (p.alpha <= 0) { gameState.particles.splice(i, 1); continue; }
+                ctx.save(); ctx.globalAlpha = p.alpha; ctx.fillStyle = p.color; ctx.shadowColor = p.color; ctx.shadowBlur = 6;
+                ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI*2); ctx.fill(); ctx.restore();
+            }
+
+            renderCursor(gameState.p1, '#00f0ff');
+            renderCursor(gameState.p2, '#f59e0b');
+
+            requestAnimationFrame(drawLoop);
+        }
+
+        function renderPlayerSide(pKey, colorScheme) {
+            if (!activeLevelData) return;
+            const lvl = gameLevels[gameState.currentLevelIndex];
+            const pData = activeLevelData[pKey];
+            const pState = gameState[pKey];
+
+            for (let t of pData.targets) {
+                const tx = getPxX(t.x), ty = getPxY(t.y);
+                ctx.save();
+                ctx.strokeStyle = t.matched ? '#10b981' : colorScheme;
+                ctx.fillStyle = t.matched ? 'rgba(16, 185, 129, 0.15)' : 'rgba(15, 23, 42, 0.6)';
+                ctx.setLineDash([5, 5]); ctx.lineWidth = 2;
+                ctx.beginPath(); ctx.roundRect(tx - t.w/2, ty - t.h/2, t.w, t.h, 10);
+                ctx.fill(); ctx.stroke(); ctx.restore();
+
+                ctx.fillStyle = '#cbd5e1'; ctx.font = 'bold 11px Sarabun'; ctx.textAlign = 'center';
+                ctx.fillText(t.label, tx, ty + t.h/2 + 15);
+
+                if (t.matched) {
+                    renderGraphic(t.type, tx, ty, t.type === 'wire_real' ? 60:85, t.type === 'wire_real' ? 35:55, true, true, colorScheme, false);
+                }
+            }
+
+            for (let item of pData.draggables) {
+                const target = pData.targets.find(t => t.id === item.targetId);
+                if (target && target.matched) continue;
+
+                const isBeingDragged = pState.draggedObject === item;
+                const ix = getPxX(item.x);
+                const iy = getPxY(item.y);
+
+                // ส่ง parameter isDraggable = true หากยังไม่ได้จับลาก เพื่อให้แสดงภาพเคลื่อนไหว
+                renderGraphic(item.type, ix, iy, item.w, item.h, false, false, colorScheme, !isBeingDragged);
+
+                ctx.fillStyle = '#f8fafc'; ctx.font = 'bold 11px Sarabun'; ctx.textAlign = 'center';
+                ctx.fillText(item.label, ix, iy + item.h/2 + 15);
+            }
+
+            if (lvl.id === 2 && pData.targets.every(t => t.matched)) {
+                drawPlayerWiring(pKey, true, colorScheme);
+            }
+
+            if (lvl.id === 3) {
+                const offset = pKey === 'p1' ? 0.25 : 0.75;
+                drawPlayerWiring(pKey, pState.switchClosed, colorScheme);
+                renderGraphic('battery_real', getPxX(offset - 0.12), getPxY(0.65), 90, 60, false, false, colorScheme, false);
+                renderGraphic('switch_real', getPxX(offset), getPxY(0.40), 90, 60, pState.switchClosed, false, colorScheme, false);
+                renderGraphic('bulb_real', getPxX(offset + 0.12), getPxY(0.65), 90, 60, false, pState.switchClosed, colorScheme, false);
+            }
+        }
+
+        function drawPlayerWiring(pKey, active, colorScheme) {
+            ctx.save();
+            ctx.strokeStyle = active ? '#facc15' : '#475569';
+            ctx.lineWidth = 4; ctx.shadowColor = active ? '#facc15' : 'transparent'; ctx.shadowBlur = 12;
+
+            const isP1 = pKey === 'p1';
+            const center = isP1 ? 0.25 : 0.75;
+            const bX = getPxX(center - 0.12), bY = getPxY(0.65);
+            const lX = getPxX(center + 0.12), lY = getPxY(0.65);
+            const sX = getPxX(center), sY = getPxY(0.40);
+
+            ctx.beginPath(); ctx.moveTo(bX, bY - 25); ctx.lineTo(bX, sY); ctx.lineTo(sX - 45, sY); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(sX + 45, sY); ctx.lineTo(lX, sY); ctx.lineTo(lX, lY - 25); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(lX, lY + 25); ctx.lineTo(lX, getPxY(0.82)); ctx.lineTo(bX, getPxY(0.82)); ctx.lineTo(bX, bY + 25); ctx.stroke();
+            ctx.restore();
+
+            // Electron Flow Particle Animation (ภาพเคลื่อนไหวแสดงกระแสไฟฟ้าวิ่ง)
+            if (active) {
+                const pts = [{x:bX, y:bY-25}, {x:bX, y:sY}, {x:sX-45, y:sY}, {x:sX+45, y:sY}, {x:lX, y:sY}, {x:lX, y:lY-25}, {x:lX, y:lY+25}, {x:lX, y:getPxY(0.82)}, {x:bX, y:getPxY(0.82)}, {x:bX, y:bY+25}];
+                const t = performance.now() * 0.003;
+                ctx.fillStyle = colorScheme; ctx.shadowColor = colorScheme; ctx.shadowBlur = 8;
+                for (let i = 0; i < pts.length - 1; i++) {
+                    for (let j = 0; j < 2; j++) {
+                        const phase = (t + (i * 0.3) + (j / 2)) % 1;
+                        ctx.beginPath();
+                        ctx.arc(pts[i].x + (pts[i+1].x - pts[i].x)*phase, pts[i].y + (pts[i+1].y - pts[i].y)*phase, 3.5, 0, Math.PI*2);
+                        ctx.fill();
+                    }
+                }
+            }
+        }
+
+        function renderCursor(pState, colorScheme) {
+            if (pState.pinchX === 0 && pState.pinchY === 0) return;
+            ctx.save(); ctx.translate(pState.pinchX, pState.pinchY);
+            ctx.fillStyle = pState.isPinching ? '#10b981' : colorScheme;
+            ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2;
+            ctx.shadowColor = pState.isPinching ? '#10b981' : colorScheme; ctx.shadowBlur = 10;
+            ctx.beginPath(); ctx.arc(0, 0, pState.isPinching ? 10 : 7, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+            ctx.restore();
+        }
+
+        function loadLevel(idx) {
+            gameState.currentLevelIndex = idx;
+            const lvl = gameLevels[idx];
+            activeLevelData = lvl.generateItems();
+
+            document.getElementById('level-title-text').innerText = lvl.title;
+            document.getElementById('instruction-text').innerHTML = `<i class="fa-solid fa-hand-pointer text-cyan-400 mr-1.5 animate-bounce"></i> ${lvl.instruction}`;
+
+            gameState.p1.completed = false; gameState.p1.switchClosed = false;
+            gameState.p2.completed = false; gameState.p2.switchClosed = false;
+        }
+
+        function checkLevelProgression() {
+            if (gameState.p1.completed && gameState.p2.completed) {
+                setTimeout(() => showKnowledgeSummary(), 600);
+            }
+        }
+
+        function showKnowledgeSummary() {
+            const lvl = gameLevels[gameState.currentLevelIndex];
+            document.getElementById('knowledge-title').innerText = lvl.knowledgeTitle;
+            document.getElementById('knowledge-content').innerHTML = lvl.knowledgeHtml;
+            document.getElementById('knowledge-modal').classList.remove('hidden');
+            spawnParticles(canvas.width/2, canvas.height/2, 60, '#facc15');
+        }
+
+        function nextLevelFromKnowledge() {
+            document.getElementById('knowledge-modal').classList.add('hidden');
+            if (gameState.currentLevelIndex < gameLevels.length - 1) {
+                loadLevel(gameState.currentLevelIndex + 1);
+            } else {
+                triggerGameOver();
+            }
+        }
+
+        function triggerGameOver() {
+            clearInterval(gameState.timerInterval);
+            
+            const p1Score = gameState.p1.score;
+            const p2Score = gameState.p2.score;
+            
+            document.getElementById('final-p1-score').innerText = p1Score;
+            document.getElementById('final-p2-score').innerText = p2Score;
+            document.getElementById('final-time').innerText = document.getElementById('timer-val').innerText;
+
+            let winnerText = "🏆 เสมอกัน! (DRAW)";
+            let winnerSub = "ทั้งสองฝ่ายทำคะแนนได้เท่ากันอย่างยอดเยี่ยม!";
+
+            if (p1Score > p2Score) {
+                winnerText = "🎉 ผู้เล่นที่ 1 ชนะ! (P1 WIN)";
+                winnerSub = "ผู้เล่นฝ่ายซ้ายทำคะแนนได้สูงสุดในการแข่งขัน!";
+            } else if (p2Score > p1Score) {
+                winnerText = "🎉 ผู้เล่นที่ 2 ชนะ! (P2 WIN)";
+                winnerSub = "ผู้เล่นฝ่ายขวาทำคะแนนได้สูงสุดในการแข่งขัน!";
+            }
+
+            document.getElementById('winner-title').innerText = winnerText;
+            document.getElementById('winner-sub').innerText = winnerSub;
+            document.getElementById('victory-modal').classList.remove('hidden');
+            spawnParticles(canvas.width/2, canvas.height/2, 100, '#facc15');
+        }
+
+        function spawnParticles(x, y, count=20, color='#00f0ff') {
+            for(let i=0; i<count; i++) {
+                gameState.particles.push({
+                    x: x, y: y,
+                    vx: (Math.random()-0.5)*7, vy: (Math.random()-0.5)*7,
+                    size: Math.random()*4+2, color: color, alpha: 1, decay: Math.random()*0.03+0.015
+                });
+            }
+        }
+
+        function updateScoreUI() {
+            document.getElementById('p1-score-val').innerText = gameState.p1.score;
+            document.getElementById('p2-score-val').innerText = gameState.p2.score;
+        }
+
+        function updateTimer() {
+            if (!gameState.startTime) return;
+            gameState.elapsedSeconds = Math.floor((Date.now() - gameState.startTime) / 1000);
+            const m = String(Math.floor(gameState.elapsedSeconds/60)).padStart(2,'0');
+            const s = String(gameState.elapsedSeconds%60).padStart(2,'0');
+            document.getElementById('timer-val').innerText = `${m}:${s}`;
+        }
+
+        function resetCurrentLevel() {
+            loadLevel(gameState.currentLevelIndex);
+        }
+
+        function restartFullGame() {
+            document.getElementById('victory-modal').classList.add('hidden');
+            gameState.p1.score = 0; gameState.p2.score = 0;
+            updateScoreUI();
+            gameState.startTime = Date.now();
+            gameState.timerInterval = setInterval(updateTimer, 1000);
+            loadLevel(0);
+        }
+    </script>
+</body>
+</html>
